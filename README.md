@@ -225,50 +225,23 @@ python scripts/smoke_test.py
 
 ## 8. Mise a jour automatique (GitHub Actions)
 
-`.github/workflows/deploy.yml` enchaine trois etapes a chaque push sur `main` :
-verification hors ligne, construction de l'image sur `ghcr.io`, puis deploiement SSH
-qui envoie `docker-compose.yml` et relance les conteneurs sur le tag du commit.
+`.github/workflows/deploy.yml` enchaine deux etapes a chaque push sur `main` :
+verification hors ligne, puis construction de l'image sur `ghcr.io`
+(`ghcr.io/itskandar/anglebot:latest` et `:<sha-du-commit>`). Les pull requests ne font
+que la verification.
 
-A configurer une fois dans *Settings → Secrets and variables → Actions* :
+Il n'y a plus de deploiement SSH : en production le bot tourne dans **k3s**, qui verifie
+`ghcr.io` toutes les 5 minutes et redemarre le bot des que `latest` change. Si le nouveau
+conteneur ne demarre pas ou plante dans la minute, il revient seul a l'image precedente.
+GitHub n'a donc aucun acces au serveur (pas de cle SSH ni de runner auto-heberge :
+le depot est public). Les secrets `SSH_*` et les variables `DEPLOY_*` ne servent plus et
+peuvent etre supprimes des reglages du depot.
 
-| Nom | Type | Role |
-| --- | --- | --- |
-| `SSH_HOST` | secret | adresse du serveur |
-| `SSH_USER` | secret | utilisateur SSH, membre du groupe `docker` |
-| `SSH_KEY` | secret | cle privee de deploiement (`ssh-keygen -t ed25519`) |
-| `SSH_KNOWN_HOSTS` | secret | sortie de `ssh-keyscan votre-serveur` — sans lui, la cle du serveur est acceptee sans verification |
-| `SSH_PORT` | variable | port SSH, defaut `22` |
-| `DEPLOY_DIR` | variable | dossier sur le serveur, defaut `/opt/anglebot` |
-| `DEPLOY_ENABLED` | variable | **`true` pour activer le deploiement**. Absente, le workflow se contente de verifier et de construire l'image |
+Le package GHCR doit rester **public** : le serveur le recupere sans authentification.
 
-Cote serveur, une seule preparation manuelle :
-
-```bash
-sudo mkdir -p /opt/anglebot && cd /opt/anglebot
-# .env et config.yaml sont la propriete du serveur : le workflow n'y touche jamais
-sudo nano .env          # token, salon, role
-sudo nano config.yaml   # sources surveillees
-```
-
-Le deploiement echoue volontairement si `.env` est absent du dossier, plutot que de
-demarrer un bot sans token.
-
-L'image publiee sur GHCR est **privee par defaut**. Rendez le package public
-(*Package settings → Change visibility*), ou authentifiez le serveur une fois :
-
-```bash
-echo "$GHCR_TOKEN" | docker login ghcr.io -u ItsKandar --password-stdin
-```
-
-Revenir en arriere apres un deploiement casse :
-
-```bash
-cd /opt/anglebot
-ANGLEBOT_TAG=<sha-du-commit-precedent> docker compose up -d
-```
-
-Un `docker compose up -d` sans `ANGLEBOT_TAG` reprend le tag `latest`, c'est-a-dire
-le dernier build de `main`.
+Revenir en arriere apres une version cassee : annuler le commit fautif sur `main`
+(`git revert`), le nouveau build reprend l'ancien code. Pour Docker Compose en local,
+`ANGLEBOT_TAG=<sha-du-commit> docker compose up -d` lance une version precise.
 
 ## 9. Fonctionnement interne
 
